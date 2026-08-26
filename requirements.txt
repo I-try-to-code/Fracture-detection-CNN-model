@@ -1,0 +1,25 @@
+# Deep Learning & Vision
+# Note: For CUDA-accelerated PyTorch on Windows, see installation instructions in project_journal.md
+torch
+torchvision
+timm
+opencv-python-headless
+
+# Experiment Tracking
+wandb
+
+# Data Science & Metrics
+numpy
+pandas
+scikit-learn
+matplotlib
+seaborn
+Pillow
+tqdm
+PyYAML
+
+# Dataset Management
+kagglehub
+
+# Deployment / UI
+streamlit

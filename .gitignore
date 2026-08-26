@@ -1,0 +1,55 @@
+# Python & Environment
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Jupyter & IDE
+.ipynb_checkpoints
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Data & Large Files (Never commit raw datasets to Git)
+data/raw/
+data/processed/
+*.zip
+*.tar.gz
+*.csv.gz
+
+# Model Checkpoints & Weights
+checkpoints/
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# Weights & Biases
+wandb/
+.wandb/
+
+# OS Specific
+Thumbs.db
+Desktop.ini
+.DS_Store
