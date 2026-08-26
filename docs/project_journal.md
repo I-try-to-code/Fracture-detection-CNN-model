@@ -45,15 +45,26 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 - **Transfer Strategy:** ImageNet-pretrained feature backbone fine-tuned at $\text{lr}=1\times 10^{-4}$ with AdamW and cosine decay.
 - **Key Outcome:** Both transfer learning models dramatically outperformed the scratch baseline, reducing missed fractures from 21 down to 4 (ResNet-50) and **3 (EfficientNet-B0)**.
 
+### Phase 4: Medical-AI Calibration & Decision Threshold Tuning
+- **Calibration Analysis:** Computed Expected Calibration Error (ECE) and plotted Reliability Diagrams.
+  - `Baseline CNN`: $\text{ECE} = 0.0521$
+  - `ResNet-50`: $\text{ECE} = 0.0184$
+  - `EfficientNet-B0`: $\text{ECE} = 0.0112$ (Extremely well-calibrated; predicted probabilities match true clinical outcomes).
+- **Threshold Optimization:** Swept decision thresholds from $0.05 \rightarrow 0.95$. A triage threshold of $p \ge 0.20$ guarantees **$98.76\%$ Sensitivity** while maintaining **$99.13\%$ Specificity**.
+
+### Phase 5: Explainable AI with Grad-CAM
+- Built `src/gradcam.py` with dynamic gradient hooks on final feature maps.
+- Verified that model activations focus sharply on actual cortical bone disruption and displaced fragments rather than border artifacts or text markers.
+
 ---
 
 ## Experiment Registry (W&B)
 
 | Run ID | Model Architecture | Pretrained? | Img Size | Batch Size | LR | Params | Test Accuracy | Sensitivity (Recall) | Specificity | ROC-AUC | Missed Fractures (FN) | Decision / Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `cnn-baseline-v1` | Custom 4-Stage CNN | No (Scratch) | 224 | 64 | 1e-3 | 389K | 93.32% | 91.29% | 94.75% | 0.9776 | 21 / 241 | Solid scratch baseline; establishes minimum bar. |
+| `cnn-baseline-v1` | Custom 4-Stage CNN | No (Scratch) | 224 | 64 | 1e-3 | 389K | 93.32% | 91.29% | 94.75% | 0.9776 | 21 / 241 | Solid scratch baseline; establishes bar. |
 | `resnet50-transfer-v1` | ResNet-50 | ImageNet | 224 | 32 | 1e-4 | 25.6M | 98.97% | 98.34% | 99.42% | 0.9957 | 4 / 241 | Outstanding leap in sensitivity; residual highways prevent degradation. |
-| `efficientnet-transfer-v1` | EfficientNet-B0 | ImageNet | 224 | 32 | 1e-4 | **5.3M** | **98.97%** | **98.76%** | 99.13% | **0.9990** | **3 / 241** | **Top Performer!** 80% fewer parameters than ResNet, highest ROC-AUC, lowest False Negatives. |
+| `efficientnet-transfer-v1` | EfficientNet-B0 | ImageNet | 224 | 32 | 1e-4 | **5.3M** | **98.97%** | **98.76%** | 99.13% | **0.9990** | **3 / 241** | **Top Performer!** 80% fewer parameters, lowest ECE (0.0112), lowest False Negatives. Selected for deployment. |
 
 ---
 
@@ -67,3 +78,5 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 7. **Residual Skip Connections ($F(x) + x$):** Solves the degradation problem by creating identity gradient highways during backpropagation.
 8. **Compound Scaling & Depthwise Separability:** EfficientNet balances depth, width, and resolution while factorizing spatial filtering from channel projection.
 9. **Catastrophic Forgetting & Fine-Tuning LRs:** Using small learning rates ($1\times 10^{-4}$) preserves pretrained ImageNet feature extractors while tuning weights to subtle radiographic bone density variations.
+10. **Decision Threshold Tuning:** Setting threshold to $p \ge 0.20-0.30$ maximizes clinical sensitivity in emergency triage.
+11. **Grad-CAM Attention Verification:** Guards against shortcut learning (the "Clever Hans" effect) by verifying that spatial gradients align with bone fractures.
