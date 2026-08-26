@@ -1,0 +1,25 @@
+# Configuration for Baseline Custom CNN Experiment
+experiment:
+  project: fracture-detection
+  name: cnn-baseline-v1
+  tags: ["baseline", "from_scratch", "cnn", "phase2"]
+  notes: "Initial 4-stage Custom CNN baseline trained from scratch on leak-free stratified splits."
+
+data:
+  image_size: 224
+  batch_size: 32
+  num_workers: 2
+
+model:
+  architecture: baseline_cnn
+  pretrained: false
+  dropout: 0.3
+
+training:
+  epochs: 15
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  optimizer: adam
+  scheduler: cosine
+  seed: 42
+  use_amp: true # Automatic Mixed Precision for RTX 3050 GPU
