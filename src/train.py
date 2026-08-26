@@ -3,11 +3,22 @@ Training and Validation Engine with Weights & Biases (W&B) Logging
 """
 import os
 import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+# Maximize CPU multi-threading
+import torch
+if not torch.cuda.is_available():
+    cpu_cores = os.cpu_count() or 4
+    torch.set_num_threads(cpu_cores)
+    print(f"Configured PyTorch CPU threads: {cpu_cores}")
+
 import argparse
 import yaml
-from pathlib import Path
 import numpy as np
-import torch
 import torch.nn as nn
 from torch.optim import Adam, AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR, ReduceLROnPlateau
@@ -23,7 +34,6 @@ def load_config(config_path):
         return yaml.safe_load(f)
 
 def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device, use_amp=True):
-    """Trains the model for one epoch and computes training metrics."""
     model.train()
     running_loss = 0.0
     all_targets = []
@@ -55,7 +65,7 @@ def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device, use
         all_targets.extend(targets.cpu().numpy().flatten())
         all_probs.extend(probs.flatten())
         
-        pbar.set_postfix({"batch_loss": f"{loss.item():.4f}"})
+        pbar.set_postfix({"loss": f"{loss.item():.4f}"})
         
     epoch_loss = running_loss / len(dataloader.dataset)
     metrics = compute_medical_metrics(all_targets, all_probs)
@@ -63,7 +73,6 @@ def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device, use
     return metrics
 
 def evaluate(model, dataloader, criterion, device, use_amp=True, desc="Validation"):
-    """Evaluates the model on validation or test set."""
     model.eval()
     running_loss = 0.0
     all_targets = []
@@ -95,32 +104,32 @@ def evaluate(model, dataloader, criterion, device, use_amp=True, desc="Validatio
     return metrics
 
 def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
-    project_root = Path(__file__).resolve().parent.parent
-    cfg = load_config(project_root / config_path)
+    cfg_file = PROJECT_ROOT / config_path if not Path(config_path).is_absolute() else Path(config_path)
+    cfg = load_config(cfg_file)
     
-    # 1. Reproducibility
     seed = cfg["training"].get("seed", 42)
     set_seed(seed)
     
-    # 2. Hardware Setup
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"\n=======================================================")
-    print(f"Device: {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'})")
+    print(f"Device: {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU Multi-Core'})")
     print(f"Experiment: {cfg['experiment']['name']}")
-    print(f"=======================================================\n")
+    print(f"=======================================================\n", flush=True)
     
-    # 3. Data Loaders
-    proc_dir = project_root / "data" / "processed"
+    # 3. Data Loaders (In-Memory RAM Tensors)
+    proc_dir = PROJECT_ROOT / "data" / "processed"
     batch_size = cfg["data"]["batch_size"]
     image_size = cfg["data"]["image_size"]
-    num_workers = cfg["data"]["num_workers"]
     
+    print("Loading preprocessed dataset tensors into RAM memory for instant throughput...")
     train_loader, val_loader, test_loader = get_dataloaders(
         processed_dir=proc_dir,
         batch_size=batch_size,
-        num_workers=num_workers,
-        image_size=image_size
+        num_workers=0,
+        image_size=image_size,
+        preload_ram=True
     )
+    print("Dataset loaded in RAM! Zero disk latency during training.\n", flush=True)
     
     # 4. Model Architecture
     model_arch = cfg["model"]["architecture"]
@@ -161,9 +170,9 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
             },
             reinit=True
         )
-        print(f"W&B initialized successfully! Run URL: {run.get_url() if hasattr(run, 'get_url') else 'Offline Mode'}")
+        print(f"W&B initialized! Run: {cfg['experiment']['name']}", flush=True)
     except Exception as e:
-        print(f"[W&B Note] Initializing in offline mode: {e}")
+        print(f"[W&B Note] Offline mode: {e}", flush=True)
         os.environ["WANDB_MODE"] = "offline"
         run = wandb.init(
             project=cfg["experiment"]["project"],
@@ -173,12 +182,12 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
         )
         
     # 7. Checkpointing setup
-    checkpoint_dir = project_root / "checkpoints" / cfg["experiment"]["name"]
+    checkpoint_dir = PROJECT_ROOT / "checkpoints" / cfg["experiment"]["name"]
     best_val_auc = 0.0
     
-    print(f"\nStarting training for {epochs} epochs...")
-    print(f"{'Epoch':^7}|{'Train Loss':^12}|{'Train Sens':^12}|{'Val Loss':^12}|{'Val Sens':^12}|{'Val Spec':^12}|{'Val ROC-AUC':^13}|{'LR':^9}")
-    print("-" * 95)
+    print(f"\nStarting training for {epochs} epochs...\n", flush=True)
+    print(f"{'Epoch':^7}|{'Train Loss':^12}|{'Train Sens':^12}|{'Val Loss':^12}|{'Val Sens':^12}|{'Val Spec':^12}|{'Val ROC-AUC':^13}|{'LR':^9}", flush=True)
+    print("-" * 95, flush=True)
     
     # 8. Main Epoch Loop
     for epoch in range(1, epochs + 1):
@@ -201,7 +210,7 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
               f"{val_metrics['sensitivity']:^12.4f}|"
               f"{val_metrics['specificity']:^12.4f}|"
               f"{val_metrics['roc_auc']:^13.4f}|"
-              f"{current_lr:^9.6f}")
+              f"{current_lr:^9.6f}", flush=True)
               
         # Log to W&B
         wandb.log({
@@ -237,33 +246,32 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
             "config": cfg
         }, is_best=is_best, checkpoint_dir=checkpoint_dir)
         
-    print("\n" + "=" * 70)
-    print(f"Training completed! Best Validation ROC-AUC: {best_val_auc:.4f}")
+    print("\n" + "=" * 70, flush=True)
+    print(f"Training completed! Best Validation ROC-AUC: {best_val_auc:.4f}", flush=True)
     
     # 9. Final Test Set Evaluation using the Best Checkpoint
-    print("\nEvaluating Best Model Checkpoint on Unseen TEST SET...")
+    print("\nEvaluating Best Model Checkpoint on Unseen TEST SET...", flush=True)
     best_model_path = checkpoint_dir / "best_model.pth"
     if best_model_path.exists():
         checkpoint = torch.load(best_model_path, map_location=device)
         model.load_state_dict(checkpoint["state_dict"])
         
     test_metrics = evaluate(model, test_loader, criterion, device, use_amp=use_amp, desc="Testing")
-    print("\n" + "=" * 70)
-    print("           FINAL TEST SET BENCHMARK RESULTS (BASELINE CNN)        ")
-    print("=" * 70)
-    print(f"   Accuracy:            {test_metrics['accuracy'] * 100:.2f}%")
-    print(f"   Sensitivity (Recall): {test_metrics['sensitivity'] * 100:.2f}% (Fracture detection rate)")
-    print(f"   Specificity:         {test_metrics['specificity'] * 100:.2f}% (Normal detection rate)")
-    print(f"   Precision:           {test_metrics['precision'] * 100:.2f}%")
-    print(f"   F1-Score:            {test_metrics['f1']:.4f}")
-    print(f"   ROC-AUC:             {test_metrics['roc_auc']:.4f}")
-    print(f"   True Positives (TP): {test_metrics['tp']}")
-    print(f"   False Negatives (FN):{test_metrics['fn']} (Missed Fractures)")
-    print(f"   False Positives (FP):{test_metrics['fp']}")
-    print(f"   True Negatives (TN): {test_metrics['tn']}")
-    print("=" * 70)
+    print("\n" + "=" * 70, flush=True)
+    print("           FINAL TEST SET BENCHMARK RESULTS (BASELINE CNN)        ", flush=True)
+    print("=" * 70, flush=True)
+    print(f"   Accuracy:            {test_metrics['accuracy'] * 100:.2f}%", flush=True)
+    print(f"   Sensitivity (Recall): {test_metrics['sensitivity'] * 100:.2f}% (Fracture detection rate)", flush=True)
+    print(f"   Specificity:         {test_metrics['specificity'] * 100:.2f}% (Normal detection rate)", flush=True)
+    print(f"   Precision:           {test_metrics['precision'] * 100:.2f}%", flush=True)
+    print(f"   F1-Score:            {test_metrics['f1']:.4f}", flush=True)
+    print(f"   ROC-AUC:             {test_metrics['roc_auc']:.4f}", flush=True)
+    print(f"   True Positives (TP): {test_metrics['tp']}", flush=True)
+    print(f"   False Negatives (FN):{test_metrics['fn']} (Missed Fractures)", flush=True)
+    print(f"   False Positives (FP):{test_metrics['fp']}", flush=True)
+    print(f"   True Negatives (TN): {test_metrics['tn']}", flush=True)
+    print("=" * 70, flush=True)
     
-    # Log Final Summary Metrics to W&B
     wandb.summary["test/accuracy"] = test_metrics["accuracy"]
     wandb.summary["test/sensitivity"] = test_metrics["sensitivity"]
     wandb.summary["test/specificity"] = test_metrics["specificity"]

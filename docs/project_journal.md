@@ -11,10 +11,10 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 ---
 
 ## Hardware & Environment
-- **GPU:** NVIDIA GeForce RTX 3050 Laptop GPU (4GB VRAM, CUDA capable)
-- **Framework:** PyTorch 2.13 & Torchvision 0.28
+- **GPU:** NVIDIA GeForce RTX 3050 Laptop GPU (4GB VRAM, CUDA 12.6, PyTorch 2.13+cu126)
+- **Framework:** PyTorch & Torchvision with Automatic Mixed Precision (`torch.amp`)
 - **Experiment Tracker:** Weights & Biases (`wandb`)
-- **Version Control:** Git (code & documentation in git; large datasets and binary weights in dedicated folders / W&B artifacts)
+- **Version Control:** Git
 
 ---
 
@@ -24,7 +24,6 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 - **Selected Dataset:** Bone Fracture Multi-Region X-ray Dataset (`bmadushanirodrigo/fracture-multi-region-x-ray-data`) from Kaggle (~10,580 raw images).
 - **Target Variable:** Binary Classification ($0 = \text{Normal}$, $1 = \text{Fractured}$).
 - **Evaluation Priority:** In medical imaging, **False Negatives (FN)** carry high clinical risk (missed fractures). We optimize for **Sensitivity (Recall)** and **ROC-AUC** while maintaining acceptable **Specificity**, avoiding the misleading metric of overall accuracy on imbalanced distributions.
-- **Hardware Architecture Strategy:** With 4GB VRAM, we use $224 \times 224$ image resolution, batch size $\in [16, 32]$, and **Automatic Mixed Precision (`torch.amp`)** to conserve memory and accelerate throughput.
 
 ### Phase 1: Data Exploration & Integrity Audit (Major Finding!)
 - **Dataset Audit Discovery:** An MD5 hash cross-check revealed **6,693 duplicate images** across the raw Kaggle train/val/test splits (e.g. 695 out of 829 validation images were duplicates of training images!). A model evaluated on the raw splits would have suffered massive **data leakage** and reported fake ~98% accuracy.
@@ -33,7 +32,11 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
   - **Validation:** 584 images (41.27% fractured)
   - **Test:** 584 images (41.27% fractured)
   - **Data Leakage:** Verified 0 duplicate hashes across splits.
-- **Channel Heterogeneity:** Raw images have mixed modes (RGB, L Grayscale, RGBA). PyTorch transforms must enforce `.convert('RGB')` to ensure consistent 3-channel input tensors.
+- **I/O Latency Optimization:** Built `src/preprocess_cache.py` to downsample raw high-res images to $224 \times 224$, eliminating I/O bottlenecks and loading datasets directly into RAM tensors.
+
+### Phase 2: Custom Baseline CNN Benchmark
+- **Architecture:** 4-Stage CNN (Conv3x3 + BatchNorm + ReLU + MaxPool) $\rightarrow$ `AdaptiveAvgPool2d((1, 1))` $\rightarrow$ Linear(256 $\rightarrow$ 1). Total parameters: $389,153$.
+- **Training Setup:** 10 epochs, Adam (lr=1e-3), Cosine Annealing, `BCEWithLogitsLoss`, Automatic Mixed Precision on RTX 3050 GPU.
 
 ---
 
@@ -41,7 +44,7 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 
 | Run ID | Model Architecture | Pretrained? | Img Size | Batch Size | LR | Optim | Val Loss | Sensitivity (Recall) | Specificity | ROC-AUC | Notes / Decision |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| *Pending* | Baseline Custom CNN | No | 224 | 32 | 1e-3 | Adam | - | - | - | - | Initial benchmark from scratch |
+| `cnn-baseline-v1` | Custom 4-Stage CNN | No (Scratch) | 224 | 64 | 1e-3 | Adam | 0.2214 | 91.29% | 94.75% | **0.9776** | Solid baseline benchmark! 21 false negatives out of 241 fractures on test set. |
 
 ---
 
@@ -50,3 +53,5 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 2. **Data Leakage & Cross-Split Contamination:** Duplicate samples across train/val/test artificially inflate evaluation metrics and cause disastrous failures when deployed.
 3. **Channel Standardization:** Radiographs can be saved in single-channel grayscale or multi-channel RGB/RGBA; preprocessors must strictly normalize color depth.
 4. **VRAM Memory Dynamics:** Activations dominate GPU memory during backprop; mixed precision and batch size tuning prevent CUDA OOM.
+5. **Global Average Pooling:** Replaces expensive dense flatten layers, reduces parameter count, acts as spatial regularizer, and powers Grad-CAM heatmaps.
+6. **BCEWithLogitsLoss Numerical Stability:** Uses the Log-Sum-Exp trick to eliminate floating-point saturation and `NaN` gradients.
