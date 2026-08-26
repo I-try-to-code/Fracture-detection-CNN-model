@@ -9,16 +9,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-# Maximize CPU multi-threading
-import torch
-if not torch.cuda.is_available():
-    cpu_cores = os.cpu_count() or 4
-    torch.set_num_threads(cpu_cores)
-    print(f"Configured PyTorch CPU threads: {cpu_cores}")
-
 import argparse
 import yaml
 import numpy as np
+import torch
 import torch.nn as nn
 from torch.optim import Adam, AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR, ReduceLROnPlateau
@@ -26,7 +20,7 @@ from tqdm import tqdm
 import wandb
 
 from src.dataset import get_dataloaders
-from src.models.baseline_cnn import get_baseline_cnn
+from src.models import get_baseline_cnn, get_transfer_model
 from src.utils import set_seed, compute_medical_metrics, save_checkpoint
 
 def load_config(config_path):
@@ -114,6 +108,7 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
     print(f"\n=======================================================")
     print(f"Device: {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU Multi-Core'})")
     print(f"Experiment: {cfg['experiment']['name']}")
+    print(f"Model: {cfg['model']['architecture']} (Pretrained: {cfg['model'].get('pretrained', False)})")
     print(f"=======================================================\n", flush=True)
     
     # 3. Data Loaders (In-Memory RAM Tensors)
@@ -121,7 +116,7 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
     batch_size = cfg["data"]["batch_size"]
     image_size = cfg["data"]["image_size"]
     
-    print("Loading preprocessed dataset tensors into RAM memory for instant throughput...")
+    print("Loading preprocessed dataset tensors into RAM memory...")
     train_loader, val_loader, test_loader = get_dataloaders(
         processed_dir=proc_dir,
         batch_size=batch_size,
@@ -129,12 +124,23 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
         image_size=image_size,
         preload_ram=True
     )
-    print("Dataset loaded in RAM! Zero disk latency during training.\n", flush=True)
+    print("Dataset loaded in RAM! Zero disk latency.\n", flush=True)
     
-    # 4. Model Architecture
-    model_arch = cfg["model"]["architecture"]
+    # 4. Model Architecture (Baseline or Transfer Learning)
+    model_arch = cfg["model"]["architecture"].lower()
+    pretrained = cfg["model"].get("pretrained", False)
+    freeze_backbone = cfg["model"].get("freeze_backbone", False)
+    dropout = float(cfg["model"].get("dropout", 0.3))
+    
     if model_arch == "baseline_cnn":
         model = get_baseline_cnn()
+    elif "resnet" in model_arch or "efficientnet" in model_arch:
+        model = get_transfer_model(
+            architecture=model_arch,
+            pretrained=pretrained,
+            freeze_backbone=freeze_backbone,
+            dropout=dropout
+        )
     else:
         raise ValueError(f"Unknown architecture: {model_arch}")
         
@@ -145,7 +151,9 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
     lr = float(cfg["training"]["learning_rate"])
     weight_decay = float(cfg["training"].get("weight_decay", 1e-4))
     
-    optimizer = Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    # Filter for trainable parameters only (in case backbone is frozen)
+    trainable_params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = AdamW(trainable_params, lr=lr, weight_decay=weight_decay)
     epochs = cfg["training"]["epochs"]
     scheduler = CosineAnnealingLR(optimizer, T_max=epochs, eta_min=1e-6)
     
@@ -258,7 +266,7 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
         
     test_metrics = evaluate(model, test_loader, criterion, device, use_amp=use_amp, desc="Testing")
     print("\n" + "=" * 70, flush=True)
-    print("           FINAL TEST SET BENCHMARK RESULTS (BASELINE CNN)        ", flush=True)
+    print(f"           FINAL TEST SET BENCHMARK: {cfg['experiment']['name'].upper()}        ", flush=True)
     print("=" * 70, flush=True)
     print(f"   Accuracy:            {test_metrics['accuracy'] * 100:.2f}%", flush=True)
     print(f"   Sensitivity (Recall): {test_metrics['sensitivity'] * 100:.2f}% (Fracture detection rate)", flush=True)

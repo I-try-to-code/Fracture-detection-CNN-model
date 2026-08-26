@@ -38,13 +38,22 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 - **Architecture:** 4-Stage CNN (Conv3x3 + BatchNorm + ReLU + MaxPool) $\rightarrow$ `AdaptiveAvgPool2d((1, 1))` $\rightarrow$ Linear(256 $\rightarrow$ 1). Total parameters: $389,153$.
 - **Training Setup:** 10 epochs, Adam (lr=1e-3), Cosine Annealing, `BCEWithLogitsLoss`, Automatic Mixed Precision on RTX 3050 GPU.
 
+### Phase 3: Transfer Learning Comparison (ResNet-50 vs EfficientNet-B0)
+- **Architectures Built:**
+  - `ResNet50FractureModel`: 50-layer deep residual network ($25.6\text{M}$ parameters) with residual skip connections.
+  - `EfficientNetB0FractureModel`: Compound scaled inverted residual network ($5.3\text{M}$ parameters) with depthwise separable convolutions.
+- **Transfer Strategy:** ImageNet-pretrained feature backbone fine-tuned at $\text{lr}=1\times 10^{-4}$ with AdamW and cosine decay.
+- **Key Outcome:** Both transfer learning models dramatically outperformed the scratch baseline, reducing missed fractures from 21 down to 4 (ResNet-50) and **3 (EfficientNet-B0)**.
+
 ---
 
 ## Experiment Registry (W&B)
 
-| Run ID | Model Architecture | Pretrained? | Img Size | Batch Size | LR | Optim | Val Loss | Sensitivity (Recall) | Specificity | ROC-AUC | Notes / Decision |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `cnn-baseline-v1` | Custom 4-Stage CNN | No (Scratch) | 224 | 64 | 1e-3 | Adam | 0.2214 | 91.29% | 94.75% | **0.9776** | Solid baseline benchmark! 21 false negatives out of 241 fractures on test set. |
+| Run ID | Model Architecture | Pretrained? | Img Size | Batch Size | LR | Params | Test Accuracy | Sensitivity (Recall) | Specificity | ROC-AUC | Missed Fractures (FN) | Decision / Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `cnn-baseline-v1` | Custom 4-Stage CNN | No (Scratch) | 224 | 64 | 1e-3 | 389K | 93.32% | 91.29% | 94.75% | 0.9776 | 21 / 241 | Solid scratch baseline; establishes minimum bar. |
+| `resnet50-transfer-v1` | ResNet-50 | ImageNet | 224 | 32 | 1e-4 | 25.6M | 98.97% | 98.34% | 99.42% | 0.9957 | 4 / 241 | Outstanding leap in sensitivity; residual highways prevent degradation. |
+| `efficientnet-transfer-v1` | EfficientNet-B0 | ImageNet | 224 | 32 | 1e-4 | **5.3M** | **98.97%** | **98.76%** | 99.13% | **0.9990** | **3 / 241** | **Top Performer!** 80% fewer parameters than ResNet, highest ROC-AUC, lowest False Negatives. |
 
 ---
 
@@ -55,3 +64,6 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 4. **VRAM Memory Dynamics:** Activations dominate GPU memory during backprop; mixed precision and batch size tuning prevent CUDA OOM.
 5. **Global Average Pooling:** Replaces expensive dense flatten layers, reduces parameter count, acts as spatial regularizer, and powers Grad-CAM heatmaps.
 6. **BCEWithLogitsLoss Numerical Stability:** Uses the Log-Sum-Exp trick to eliminate floating-point saturation and `NaN` gradients.
+7. **Residual Skip Connections ($F(x) + x$):** Solves the degradation problem by creating identity gradient highways during backpropagation.
+8. **Compound Scaling & Depthwise Separability:** EfficientNet balances depth, width, and resolution while factorizing spatial filtering from channel projection.
+9. **Catastrophic Forgetting & Fine-Tuning LRs:** Using small learning rates ($1\times 10^{-4}$) preserves pretrained ImageNet feature extractors while tuning weights to subtle radiographic bone density variations.
