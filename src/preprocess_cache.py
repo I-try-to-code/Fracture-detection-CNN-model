@@ -7,13 +7,26 @@ from PIL import Image
 from tqdm import tqdm
 import pandas as pd
 
+def letterbox_image(pil_img, target_size=(224, 224)):
+    target_w, target_h = target_size
+    w, h = pil_img.size
+    scale = min(target_w / w, target_h / h)
+    new_w = max(1, int(w * scale))
+    new_h = max(1, int(h * scale))
+    resized = pil_img.resize((new_w, new_h), Image.Resampling.BILINEAR)
+    canvas = Image.new("RGB", (target_w, target_h), (0, 0, 0))
+    pad_left = (target_w - new_w) // 2
+    pad_top = (target_h - new_h) // 2
+    canvas.paste(resized, (pad_left, pad_top))
+    return canvas
+
 def precache_resized_images(processed_dir, target_size=(224, 224)):
     proc_path = Path(processed_dir)
     cached_img_dir = proc_path / "cached_224"
     cached_img_dir.mkdir(parents=True, exist_ok=True)
     
     print("=" * 70)
-    print("   PRE-RESIZING & CACHING RADIOGRAPHS (ELIMINATING I/O BOTTLENECK)   ")
+    print("   PRE-RESIZING & CACHING RADIOGRAPHS (ASPECT-PRESERVING LETTERBOX)   ")
     print("=" * 70)
     
     for split in ["train", "val", "test"]:
@@ -32,16 +45,15 @@ def precache_resized_images(processed_dir, target_size=(224, 224)):
             src_path = Path(row["filepath"])
             dest_path = split_cache_dir / f"{row['hash']}.jpg"
             
-            if not dest_path.exists():
-                try:
-                    with Image.open(src_path) as img:
-                        img = img.convert("RGB")
-                        img_resized = img.resize(target_size, Image.Resampling.BILINEAR)
-                        img_resized.save(dest_path, "JPEG", quality=95)
-                except Exception as e:
-                    print(f"Error caching {src_path}: {e}")
-                    dest_path = src_path
-                    
+            try:
+                with Image.open(src_path) as img:
+                    img = img.convert("RGB")
+                    img_letterboxed = letterbox_image(img, target_size=target_size)
+                    img_letterboxed.save(dest_path, "JPEG", quality=95)
+            except Exception as e:
+                print(f"Error caching {src_path}: {e}")
+                dest_path = src_path
+                
             new_cached_paths.append(str(dest_path.resolve()))
             
         df["cached_filepath"] = new_cached_paths

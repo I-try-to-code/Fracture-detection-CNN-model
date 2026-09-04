@@ -1,0 +1,28 @@
+# Configuration for Robust EfficientNet-B0 with Data Augmentation & Label Smoothing
+experiment:
+  project: fracture-detection
+  name: efficientnet-robust-v2
+  tags: ["transfer_learning", "efficientnet_b0", "dynamic_augmentation", "label_smoothing", "robust"]
+  notes: "Robust EfficientNet-B0 trained with on-the-fly random rotations, flips, contrast jitter, affine shears, cutout, and label smoothing (0.05)."
+
+data:
+  image_size: 224
+  batch_size: 32
+  num_workers: 0
+  dynamic_train: true
+
+model:
+  architecture: efficientnet_b0
+  pretrained: true
+  freeze_backbone: false
+  dropout: 0.35
+
+training:
+  epochs: 12
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  label_smoothing: 0.05
+  optimizer: adamw
+  scheduler: cosine
+  seed: 42
+  use_amp: true

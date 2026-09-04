@@ -263,7 +263,18 @@ document.addEventListener("DOMContentLoaded", () => {
         const prob = data.probability;
         const isFractured = prob >= threshold;
 
-        verdictProb.textContent = `${(prob * 100).toFixed(1)}%`;
+        // Clinical formatting: avoid overconfident 100.0% or 0.0%
+        let displayProb = "";
+        const pct = prob * 100;
+        if (pct >= 99.5) {
+            displayProb = "> 99.5%";
+        } else if (pct <= 0.1) {
+            displayProb = "< 0.1%";
+        } else {
+            displayProb = `${pct.toFixed(1)}%`;
+        }
+
+        verdictProb.textContent = displayProb;
         meterBarFill.style.width = `${Math.min(Math.max(prob * 100, 2), 100)}%`;
 
         verdictBanner.className = `verdict-banner ${isFractured ? 'fracture' : 'normal'}`;

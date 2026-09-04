@@ -63,6 +63,27 @@ MODEL_METADATA = {
     }
 }
 
+def letterbox_image(pil_img, target_size=(224, 224)):
+    """
+    Resizes image maintaining aspect ratio and pads remaining borders with black.
+    Prevents bone distortion and artificial cortical warping.
+    """
+    target_w, target_h = target_size
+    w, h = pil_img.size
+    
+    scale = min(target_w / w, target_h / h)
+    new_w = int(w * scale)
+    new_h = int(h * scale)
+    
+    resized = pil_img.resize((new_w, new_h), Image.Resampling.BILINEAR)
+    
+    # Create black canvas
+    canvas = Image.new("RGB", (target_w, target_h), (0, 0, 0))
+    pad_left = (target_w - new_w) // 2
+    pad_top = (target_h - new_h) // 2
+    canvas.paste(resized, (pad_left, pad_top))
+    return canvas
+
 def load_cached_model(arch_name):
     """Loads and caches a model onto the active GPU device."""
     if arch_name in LOADED_MODELS:
@@ -206,7 +227,8 @@ class DiagnosticRequestHandler(BaseHTTPRequestHandler):
                     img_data_str = img_data_str.split(",")[1]
                     
                 image_bytes = base64.b64decode(img_data_str)
-                pil_img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize((224, 224))
+                raw_pil = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+                pil_img = letterbox_image(raw_pil, target_size=(224, 224))
                 raw_rgb = np.array(pil_img)
                 
                 # 2. Parse Model & Threshold

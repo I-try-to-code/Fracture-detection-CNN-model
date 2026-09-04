@@ -17,16 +17,58 @@ IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
 def get_transforms(image_size=224, is_train=True):
-    return transforms.Compose([
-        transforms.Resize((image_size, image_size)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD)
-    ])
+    if is_train:
+        return transforms.Compose([
+            transforms.Resize((image_size, image_size)),
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomRotation(degrees=15),
+            transforms.ColorJitter(brightness=0.25, contrast=0.25),
+            transforms.RandomAffine(degrees=10, translate=(0.05, 0.05), scale=(0.85, 1.15), shear=8),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+            transforms.RandomErasing(p=0.25, scale=(0.02, 0.2), value=0)
+        ])
+    else:
+        return transforms.Compose([
+            transforms.Resize((image_size, image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD)
+        ])
+
+class FractureDataset(Dataset):
+    """
+    Dynamic Dataset that loads images and applies random on-the-fly augmentations per batch.
+    """
+    def __init__(self, manifest_path, transform=None):
+        self.df = pd.read_csv(manifest_path)
+        self.transform = transform
+        self.use_cached = "cached_filepath" in self.df.columns
+        
+    def __len__(self):
+        return len(self.df)
+        
+    def __getitem__(self, idx):
+        row = self.df.iloc[idx]
+        img_path = row["cached_filepath"] if self.use_cached else row["filepath"]
+        label = float(row["label"])
+        
+        try:
+            with Image.open(img_path) as img:
+                img = img.convert("RGB")
+        except Exception:
+            img = Image.new("RGB", (224, 224), (0, 0, 0))
+            
+        if self.transform:
+            img_tensor = self.transform(img)
+        else:
+            img_tensor = transforms.ToTensor()(img)
+            
+        label_tensor = torch.tensor([label], dtype=torch.float32)
+        return img_tensor, label_tensor
 
 def load_tensors_into_ram(manifest_path, image_size=224, desc="Loading to RAM"):
     """
-    Preloads an entire manifest into memory as PyTorch tensors.
-    Takes ~5 seconds once, then makes all subsequent training epochs lightning fast!
+    Preloads validation or test manifest into memory for fast evaluation.
     """
     df = pd.read_csv(manifest_path)
     transform = get_transforms(image_size=image_size, is_train=False)
@@ -44,7 +86,6 @@ def load_tensors_into_ram(manifest_path, image_size=224, desc="Loading to RAM"):
                 img = img.convert("RGB")
                 img_t = transform(img)
         except Exception:
-            # Fallback to zeros if corrupt
             img_t = torch.zeros((3, image_size, image_size))
             
         image_tensors.append(img_t)
@@ -54,9 +95,9 @@ def load_tensors_into_ram(manifest_path, image_size=224, desc="Loading to RAM"):
     stacked_labels = torch.tensor(label_tensors, dtype=torch.float32).unsqueeze(1)
     return stacked_images, stacked_labels
 
-def get_dataloaders(processed_dir, batch_size=32, num_workers=0, image_size=224, preload_ram=True):
+def get_dataloaders(processed_dir, batch_size=32, num_workers=0, image_size=224, dynamic_train=True):
     """
-    Constructs high-speed train, validation, and test DataLoaders.
+    Constructs train (dynamic augmented), validation, and test DataLoaders.
     """
     proc_path = Path(processed_dir)
     
@@ -64,27 +105,25 @@ def get_dataloaders(processed_dir, batch_size=32, num_workers=0, image_size=224,
     val_manifest = proc_path / ("val_cached_manifest.csv" if (proc_path / "val_cached_manifest.csv").exists() else "val_manifest.csv")
     test_manifest = proc_path / ("test_cached_manifest.csv" if (proc_path / "test_cached_manifest.csv").exists() else "test_manifest.csv")
     
-    if preload_ram:
-        train_imgs, train_lbls = load_tensors_into_ram(train_manifest, image_size, desc="Preloading Train")
-        val_imgs, val_lbls = load_tensors_into_ram(val_manifest, image_size, desc="Preloading Val")
-        test_imgs, test_lbls = load_tensors_into_ram(test_manifest, image_size, desc="Preloading Test")
-        
-        train_dataset = TensorDataset(train_imgs, train_lbls)
-        val_dataset = TensorDataset(val_imgs, val_lbls)
-        test_dataset = TensorDataset(test_imgs, test_lbls)
+    if dynamic_train:
+        train_transform = get_transforms(image_size=image_size, is_train=True)
+        train_dataset = FractureDataset(train_manifest, transform=train_transform)
     else:
-        # Standard dynamic loader
-        transform = get_transforms(image_size=image_size)
-        from .dataset import FractureDataset
-        train_dataset = FractureDataset(train_manifest, transform=transform)
-        val_dataset = FractureDataset(val_manifest, transform=transform)
-        test_dataset = FractureDataset(test_manifest, transform=transform)
+        train_imgs, train_lbls = load_tensors_into_ram(train_manifest, image_size, desc="Preloading Train")
+        train_dataset = TensorDataset(train_imgs, train_lbls)
+        
+    # Validation and test are preloaded in RAM for speed
+    val_imgs, val_lbls = load_tensors_into_ram(val_manifest, image_size, desc="Preloading Val")
+    test_imgs, test_lbls = load_tensors_into_ram(test_manifest, image_size, desc="Preloading Test")
+    
+    val_dataset = TensorDataset(val_imgs, val_lbls)
+    test_dataset = TensorDataset(test_imgs, test_lbls)
         
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
         shuffle=True,
-        num_workers=0,
+        num_workers=num_workers,
         pin_memory=torch.cuda.is_available()
     )
     val_loader = DataLoader(

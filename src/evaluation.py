@@ -58,6 +58,46 @@ def compute_ece(targets, probs, n_bins=10):
             
     return ece, bin_accuracies, bin_confidences, bin_counts
 
+def learn_temperature_scaling(model, val_loader, device=None):
+    """
+    Optimizes post-hoc scalar Temperature T to minimize NLL on validation set.
+    Calibrates logits so probabilities reflect true empirical clinical confidence.
+    """
+    if device is None:
+        device = next(model.parameters()).device
+        
+    model.eval()
+    all_logits = []
+    all_targets = []
+    
+    with torch.no_grad():
+        for images, targets in val_loader:
+            images = images.to(device)
+            logits = model(images)
+            all_logits.append(logits)
+            all_targets.append(targets.to(device))
+            
+    all_logits = torch.cat(all_logits, dim=0)
+    all_targets = torch.cat(all_targets, dim=0)
+    
+    # Learn scalar T starting at 1.5
+    temperature = torch.nn.Parameter(torch.ones(1, device=device) * 1.5)
+    criterion = torch.nn.BCEWithLogitsLoss()
+    optimizer = torch.optim.LBFGS([temperature], lr=0.05, max_iter=50)
+    
+    def eval_loss():
+        optimizer.zero_grad()
+        # Constrain temperature to be positive
+        t = torch.clamp(temperature, min=0.5, max=5.0)
+        loss = criterion(all_logits / t, all_targets)
+        loss.backward()
+        return loss
+        
+    optimizer.step(eval_loss)
+    optimal_t = float(torch.clamp(temperature, min=0.5, max=5.0).item())
+    print(f"Optimal Temperature Parameter Learned: T* = {optimal_t:.4f}")
+    return optimal_t
+
 def run_threshold_sweep(targets, probs, thresholds=None):
     """
     Sweeps decision thresholds from 0.05 to 0.95 to show the Sensitivity vs Specificity tradeoff.

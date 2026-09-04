@@ -27,7 +27,7 @@ def load_config(config_path):
     with open(config_path, "r") as f:
         return yaml.safe_load(f)
 
-def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device, use_amp=True):
+def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device, use_amp=True, label_smoothing=0.0):
     model.train()
     running_loss = 0.0
     all_targets = []
@@ -38,18 +38,24 @@ def train_one_epoch(model, dataloader, criterion, optimizer, scaler, device, use
         images = images.to(device, non_blocking=True)
         targets = targets.to(device, non_blocking=True)
         
+        # Apply label smoothing to training targets if enabled
+        if label_smoothing > 0.0:
+            loss_targets = targets * (1.0 - label_smoothing) + 0.5 * label_smoothing
+        else:
+            loss_targets = targets
+        
         optimizer.zero_grad(set_to_none=True)
         
         if use_amp and device.type == "cuda":
             with torch.amp.autocast("cuda"):
                 logits = model(images)
-                loss = criterion(logits, targets)
+                loss = criterion(logits, loss_targets)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
         else:
             logits = model(images)
-            loss = criterion(logits, targets)
+            loss = criterion(logits, loss_targets)
             loss.backward()
             optimizer.step()
             
@@ -111,20 +117,21 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
     print(f"Model: {cfg['model']['architecture']} (Pretrained: {cfg['model'].get('pretrained', False)})")
     print(f"=======================================================\n", flush=True)
     
-    # 3. Data Loaders (In-Memory RAM Tensors)
+    # 3. Data Loaders (Dynamic Augmentation for Train, In-Memory RAM for Val/Test)
     proc_dir = PROJECT_ROOT / "data" / "processed"
     batch_size = cfg["data"]["batch_size"]
     image_size = cfg["data"]["image_size"]
+    dynamic_train = cfg["data"].get("dynamic_train", True)
     
-    print("Loading preprocessed dataset tensors into RAM memory...")
+    print(f"Loading datasets (Dynamic Augmentation: {dynamic_train})...", flush=True)
     train_loader, val_loader, test_loader = get_dataloaders(
         processed_dir=proc_dir,
         batch_size=batch_size,
-        num_workers=0,
+        num_workers=cfg["data"].get("num_workers", 0),
         image_size=image_size,
-        preload_ram=True
+        dynamic_train=dynamic_train
     )
-    print("Dataset loaded in RAM! Zero disk latency.\n", flush=True)
+    print("Train, Validation, and Test loaders initialized successfully!\n", flush=True)
     
     # 4. Model Architecture (Baseline or Transfer Learning)
     model_arch = cfg["model"]["architecture"].lower()
@@ -201,8 +208,9 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
     for epoch in range(1, epochs + 1):
         current_lr = optimizer.param_groups[0]["lr"]
         
+        label_smoothing = float(cfg["training"].get("label_smoothing", 0.0))
         train_metrics = train_one_epoch(
-            model, train_loader, criterion, optimizer, scaler, device, use_amp=use_amp
+            model, train_loader, criterion, optimizer, scaler, device, use_amp=use_amp, label_smoothing=label_smoothing
         )
         val_metrics = evaluate(
             model, val_loader, criterion, device, use_amp=use_amp, desc="Validation"
