@@ -42,9 +42,9 @@ class GradCAM:
         self.target_layer.register_forward_hook(forward_hook)
         self.target_layer.register_full_backward_hook(backward_hook)
         
-    def generate_cam(self, input_tensor, class_idx=None):
+    def generate_cam(self, input_tensor, temperature=1.0):
         """
-        Generates a 2D Grad-CAM heatmap normalized to [0, 1].
+        Generates a 2D Grad-CAM heatmap normalized to [0, 1] and calibrated probability.
         """
         self.model.eval()
         self.model.zero_grad()
@@ -75,7 +75,7 @@ class GradCAM:
         else:
             cam = np.zeros_like(cam)
             
-        pred_prob = torch.sigmoid(logits).item()
+        pred_prob = torch.sigmoid(logits / temperature).item()
         return cam, pred_prob
 
 def overlay_cam_on_image(img_rgb, cam_mask, alpha=0.5, colormap=cv2.COLORMAP_JET):
@@ -113,8 +113,8 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Running Grad-CAM on Device: {device} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'})")
     
-    # 1. Load Champion Model (EfficientNet-B0)
-    ckpt_path = PROJECT_ROOT / "checkpoints" / "efficientnet-transfer-v1" / "best_model.pth"
+    # 1. Load Champion Model (EfficientNet-B0 Robust v2)
+    ckpt_path = PROJECT_ROOT / "checkpoints" / "efficientnet-robust-v2" / "best_model.pth"
     model = get_transfer_model("efficientnet_b0", pretrained=False)
     checkpoint = torch.load(ckpt_path, map_location=device)
     model.load_state_dict(checkpoint["state_dict"])

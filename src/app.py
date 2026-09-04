@@ -35,31 +35,37 @@ GRADCAM_ENGINES = {}
 
 MODEL_METADATA = {
     "efficientnet_b0": {
-        "name": "EfficientNet-B0 (Champion)",
-        "checkpoint": PROJECT_ROOT / "checkpoints" / "efficientnet-transfer-v1" / "best_model.pth",
+        "name": "EfficientNet-B0 Robust v2 (Champion - Augmented + Calibrated)",
+        "checkpoint": PROJECT_ROOT / "checkpoints" / "efficientnet-robust-v2" / "best_model.pth",
         "params": "5.3 Million",
-        "test_auc": 0.9990,
+        "test_auc": 0.9981,
+        "test_accuracy": "99.14%",
         "test_sens": "98.76%",
-        "test_spec": "99.13%",
-        "missed_test": "3 / 241"
+        "test_spec": "99.42%",
+        "missed_test": "3 / 241",
+        "temperature": 0.5560
     },
     "resnet50": {
         "name": "ResNet-50 (Deep Residual)",
         "checkpoint": PROJECT_ROOT / "checkpoints" / "resnet50-transfer-v1" / "best_model.pth",
         "params": "25.6 Million",
         "test_auc": 0.9957,
+        "test_accuracy": "98.97%",
         "test_sens": "98.34%",
         "test_spec": "99.42%",
-        "missed_test": "4 / 241"
+        "missed_test": "4 / 241",
+        "temperature": 1.0
     },
     "baseline_cnn": {
         "name": "Custom Baseline CNN (Scratch)",
         "checkpoint": PROJECT_ROOT / "checkpoints" / "cnn-baseline-v1" / "best_model.pth",
         "params": "389 Thousand",
         "test_auc": 0.9776,
+        "test_accuracy": "93.32%",
         "test_sens": "91.29%",
         "test_spec": "94.75%",
-        "missed_test": "21 / 241"
+        "missed_test": "21 / 241",
+        "temperature": 1.0
     }
 }
 
@@ -242,8 +248,9 @@ class DiagnosticRequestHandler(BaseHTTPRequestHandler):
                 norm_img = (raw_rgb / 255.0 - np.array(IMAGENET_MEAN)) / np.array(IMAGENET_STD)
                 input_tensor = torch.tensor(norm_img, dtype=torch.float32).permute(2, 0, 1).unsqueeze(0).to(DEVICE)
                 
-                # 4. Forward Pass & Grad-CAM
-                cam, prob = gradcam.generate_cam(input_tensor)
+                # 4. Forward Pass & Grad-CAM (with calibrated temperature scaling)
+                temp = MODEL_METADATA.get(arch, {}).get("temperature", 1.0)
+                cam, prob = gradcam.generate_cam(input_tensor, temperature=temp)
                 latency_ms = (time.time() - t0) * 1000.0
                 
                 overlay, heatmap = overlay_cam_on_image(raw_rgb, cam, alpha=0.45)

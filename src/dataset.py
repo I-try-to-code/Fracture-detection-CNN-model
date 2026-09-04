@@ -35,9 +35,46 @@ def get_transforms(image_size=224, is_train=True):
             transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD)
         ])
 
+class FastAugmentedMemoryDataset(Dataset):
+    """
+    Stores raw images in RAM and applies random on-the-fly data augmentations per batch.
+    Zero disk latency + 100% infinite dynamic data augmentation!
+    """
+    def __init__(self, manifest_path, transform=None):
+        self.df = pd.read_csv(manifest_path)
+        self.transform = transform
+        use_cached = "cached_filepath" in self.df.columns
+        
+        self.images = []
+        self.labels = []
+        
+        for _, row in tqdm(self.df.iterrows(), total=len(self.df), desc="Caching Train Images to RAM", leave=False):
+            img_path = row["cached_filepath"] if use_cached else row["filepath"]
+            label = float(row["label"])
+            try:
+                with Image.open(img_path) as img:
+                    self.images.append(img.convert("RGB"))
+            except Exception:
+                self.images.append(Image.new("RGB", (224, 224), (0, 0, 0)))
+            self.labels.append(label)
+            
+    def __len__(self):
+        return len(self.images)
+        
+    def __getitem__(self, idx):
+        img = self.images[idx]
+        label = self.labels[idx]
+        
+        if self.transform:
+            img_t = self.transform(img)
+        else:
+            img_t = transforms.ToTensor()(img)
+            
+        return img_t, torch.tensor([label], dtype=torch.float32)
+
 class FractureDataset(Dataset):
     """
-    Dynamic Dataset that loads images and applies random on-the-fly augmentations per batch.
+    Dynamic Dataset that loads images from disk on-the-fly.
     """
     def __init__(self, manifest_path, transform=None):
         self.df = pd.read_csv(manifest_path)
@@ -107,7 +144,7 @@ def get_dataloaders(processed_dir, batch_size=32, num_workers=0, image_size=224,
     
     if dynamic_train:
         train_transform = get_transforms(image_size=image_size, is_train=True)
-        train_dataset = FractureDataset(train_manifest, transform=train_transform)
+        train_dataset = FastAugmentedMemoryDataset(train_manifest, transform=train_transform)
     else:
         train_imgs, train_lbls = load_tensors_into_ram(train_manifest, image_size, desc="Preloading Train")
         train_dataset = TensorDataset(train_imgs, train_lbls)
