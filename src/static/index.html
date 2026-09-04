@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RadAI — Musculoskeletal Fracture Diagnostic System</title>
+    <meta name="description" content="Portfolio-grade Computer Vision and Explainable AI system for clinical fracture detection on musculoskeletal X-rays with real-time Grad-CAM localization.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <!-- Top Navigation Bar -->
+    <header class="app-header">
+        <div class="header-left">
+            <div class="logo-mark">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="app-title">RadAI <span class="gradient-badge">Vision Diagnostic</span></h1>
+                <p class="app-subtitle">Deep Learning & Explainable AI (Grad-CAM) Fracture Detection</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="status-chip" id="gpu-status-chip">
+                <span class="pulse-dot"></span>
+                <span id="gpu-text">NVIDIA RTX 3050 GPU Active</span>
+            </div>
+            <div class="benchmark-chip">
+                <span class="chip-label">Test ROC-AUC</span>
+                <span class="chip-val">0.9990</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Application Grid -->
+    <main class="app-container">
+        <!-- Left Panel: Input & Control Console -->
+        <section class="control-panel">
+            <div class="panel-header">
+                <h2>1. Radiograph Input</h2>
+                <span class="tag">Step 1</span>
+            </div>
+
+            <!-- Drag & Drop Dropzone -->
+            <div class="dropzone" id="dropzone">
+                <input type="file" id="file-input" accept="image/*" class="file-input-hidden">
+                <div class="dropzone-content" id="dropzone-content">
+                    <div class="upload-icon">
+                        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="17 8 12 3 7 8"/>
+                            <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                    </div>
+                    <p class="dropzone-primary">Drag & drop radiograph or <span>Browse</span></p>
+                    <p class="dropzone-hint">Supports DICOM-derived JPEG, PNG, BMP (Musculoskeletal X-Rays)</p>
+                </div>
+                <div class="preview-container" id="preview-container" style="display: none;">
+                    <img id="image-preview" alt="Radiograph Preview">
+                    <button type="button" class="btn-remove-image" id="btn-remove-image">Remove</button>
+                </div>
+            </div>
+
+            <!-- Quick Test Sample Cases Gallery -->
+            <div class="samples-section">
+                <label class="control-label">Or Pick a Benchmark Test Sample:</label>
+                <div class="samples-grid" id="samples-grid">
+                    <div class="sample-skeleton">Loading test samples...</div>
+                </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <!-- Model Selection -->
+            <div class="form-group">
+                <label for="model-select" class="control-label">
+                    <span>2. Deep Learning Backbone</span>
+                    <span class="info-tooltip" title="Select the trained neural network architecture.">?</span>
+                </label>
+                <select id="model-select" class="select-input">
+                    <option value="efficientnet_b0" selected>EfficientNet-B0 (Champion — 5.3M params, 0.9990 AUC)</option>
+                    <option value="resnet50">ResNet-50 (Deep Residual — 25.6M params, 0.9957 AUC)</option>
+                    <option value="baseline_cnn">Custom Baseline CNN (Scratch — 389K params, 0.9776 AUC)</option>
+                </select>
+            </div>
+
+            <!-- Decision Threshold Slider -->
+            <div class="form-group">
+                <div class="threshold-header">
+                    <label for="threshold-slider" class="control-label">3. Clinical Decision Threshold (τ)</label>
+                    <span class="threshold-badge" id="threshold-val-badge">0.50</span>
+                </div>
+                <input type="range" id="threshold-slider" min="0.05" max="0.95" step="0.05" value="0.50" class="range-slider">
+                
+                <!-- Threshold Preset Chips -->
+                <div class="preset-chips">
+                    <button type="button" class="preset-chip active" data-val="0.50">Standard (0.50)</button>
+                    <button type="button" class="preset-chip" data-val="0.20">ER Triage (0.20)</button>
+                    <button type="button" class="preset-chip" data-val="0.80">High Specificity (0.80)</button>
+                </div>
+                <p class="threshold-note" id="threshold-description">
+                    <strong>Standard Mode:</strong> Balanced Sensitivity & Specificity for routine diagnostic review.
+                </p>
+            </div>
+
+            <!-- Action Button -->
+            <button type="button" id="btn-analyze" class="btn-primary" disabled>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <span>Run Diagnostic Analysis</span>
+            </button>
+        </section>
+
+        <!-- Right Panel: Diagnostic Results & Grad-CAM Visualizer -->
+        <section class="results-panel">
+            <div class="panel-header">
+                <h2>Clinical Diagnostic Report & Explainability</h2>
+                <span class="tag tag-accent">Real-Time Inference</span>
+            </div>
+
+            <!-- Empty State (Before Analysis) -->
+            <div class="empty-state" id="empty-state">
+                <div class="radar-pulse"></div>
+                <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="empty-icon">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                    <polyline points="21 15 16 10 5 21"/>
+                </svg>
+                <h3>Awaiting Radiograph Analysis</h3>
+                <p>Upload a musculoskeletal radiograph or select a benchmark sample case to run neural fracture classification and Grad-CAM spatial localization.</p>
+            </div>
+
+            <!-- Loading State -->
+            <div class="loading-state" id="loading-state" style="display: none;">
+                <div class="spinner"></div>
+                <h3>Computing Forward Pass & Grad-CAM Feature Gradients...</h3>
+                <p>Extracting spatial activation maps from convolutional layers on GPU</p>
+            </div>
+
+            <!-- Active Results Container -->
+            <div class="diagnostic-card" id="diagnostic-card" style="display: none;">
+                <!-- Main Verdict Banner -->
+                <div class="verdict-banner" id="verdict-banner">
+                    <div class="verdict-icon" id="verdict-icon"></div>
+                    <div class="verdict-info">
+                        <span class="verdict-label">AI Diagnostic Classification</span>
+                        <h3 class="verdict-title" id="verdict-title">FRACTURED DETECTED</h3>
+                        <p class="verdict-risk" id="verdict-risk">High Clinical Probability</p>
+                    </div>
+                    <div class="verdict-stat">
+                        <span class="stat-num" id="verdict-prob">99.4%</span>
+                        <span class="stat-caption">Fracture Probability</span>
+                    </div>
+                </div>
+
+                <!-- Probability Bar -->
+                <div class="metric-meter-container">
+                    <div class="meter-labels">
+                        <span>Normal (0%)</span>
+                        <span id="meter-threshold-marker">Threshold: 50%</span>
+                        <span>Definite Fracture (100%)</span>
+                    </div>
+                    <div class="meter-bar-track">
+                        <div class="meter-bar-fill" id="meter-bar-fill" style="width: 0%;"></div>
+                        <div class="meter-marker" id="meter-marker" style="left: 50%;"></div>
+                    </div>
+                </div>
+
+                <!-- 3-View Explainable AI Radiograph Grid -->
+                <div class="xray-comparison-grid">
+                    <div class="xray-card">
+                        <div class="xray-card-header">1. Original Radiograph</div>
+                        <div class="xray-img-wrapper">
+                            <img id="img-original" alt="Original X-Ray">
+                        </div>
+                        <div class="xray-card-footer">Pre-processed (224x224 RGB)</div>
+                    </div>
+
+                    <div class="xray-card">
+                        <div class="xray-card-header">2. Grad-CAM Heatmap</div>
+                        <div class="xray-img-wrapper">
+                            <img id="img-heatmap" alt="Grad-CAM Heatmap">
+                        </div>
+                        <div class="xray-card-footer">Feature Activation Gradients ($\frac{\partial y}{\partial A}$)</div>
+                    </div>
+
+                    <div class="xray-card xray-card-highlight">
+                        <div class="xray-card-header">3. Diagnostic Overlay</div>
+                        <div class="xray-img-wrapper">
+                            <img id="img-overlay" alt="Diagnostic Overlay">
+                        </div>
+                        <div class="xray-card-footer">AI Visual Attention on Bone Anatomy</div>
+                    </div>
+                </div>
+
+                <!-- Clinical Recommendation Box -->
+                <div class="recommendation-box" id="recommendation-box">
+                    <div class="rec-icon">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/>
+                            <line x1="12" y1="8" x2="12" y2="12"/>
+                            <line x1="12" y1="16" x2="12.01" y2="16"/>
+                        </svg>
+                    </div>
+                    <div class="rec-content">
+                        <h4>Clinical Recommendation & Findings:</h4>
+                        <p id="rec-text">Cortical bone disruption identified with high diagnostic confidence.</p>
+                    </div>
+                </div>
+
+                <!-- Technical Execution Specs -->
+                <div class="execution-meta">
+                    <div class="meta-item">
+                        <span class="meta-label">Backbone:</span>
+                        <span class="meta-val" id="meta-model">EfficientNet-B0</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">Inference Latency:</span>
+                        <span class="meta-val" id="meta-latency">12.4 ms</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">Decision Threshold:</span>
+                        <span class="meta-val" id="meta-threshold">τ = 0.50</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Leaderboard / Model Comparison Modal/Section -->
+    <section class="leaderboard-section">
+        <div class="section-title-wrap">
+            <h2>Experimental Benchmark & Model Comparison Registry</h2>
+            <p>Empirical test results on 584 leak-free, stratified test radiographs</p>
+        </div>
+
+        <div class="leaderboard-table-wrap">
+            <table class="leaderboard-table">
+                <thead>
+                    <tr>
+                        <th>Rank / Architecture</th>
+                        <th>Pretrained</th>
+                        <th>Parameters</th>
+                        <th>Sensitivity (Recall)</th>
+                        <th>Specificity</th>
+                        <th>ROC-AUC</th>
+                        <th>Missed (FN) ⚠️</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="row-champion">
+                        <td><strong>⭐ 1. EfficientNet-B0</strong></td>
+                        <td>ImageNet-1K</td>
+                        <td>5.3M</td>
+                        <td><span class="badge-high">98.76%</span></td>
+                        <td>99.13%</td>
+                        <td><span class="badge-high">0.9990</span></td>
+                        <td><span class="badge-good">3 / 241</span></td>
+                        <td><span class="badge-deployed">DEPLOYED</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>2. ResNet-50</strong></td>
+                        <td>ImageNet-1K</td>
+                        <td>25.6M</td>
+                        <td>98.34%</td>
+                        <td>99.42%</td>
+                        <td>0.9957</td>
+                        <td>4 / 241</td>
+                        <td><span class="badge-alt">BENCHMARKED</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>3. Custom 4-Stage CNN</strong></td>
+                        <td>From Scratch</td>
+                        <td>389K</td>
+                        <td>91.29%</td>
+                        <td>94.75%</td>
+                        <td>0.9776</td>
+                        <td>21 / 241</td>
+                        <td><span class="badge-alt">BASELINE</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+        <p>RadAI Musculoskeletal Fracture Detection System • Built with PyTorch, Torchvision, Weights & Biases, and Grad-CAM • For Research & Educational Use</p>
+    </footer>
+
+    <script src="/app.js"></script>
+</body>
+</html>
