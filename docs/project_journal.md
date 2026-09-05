@@ -56,6 +56,13 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 - Built `src/gradcam.py` with dynamic gradient hooks on final feature maps.
 - Verified that model activations focus sharply on actual cortical bone disruption and displaced fragments rather than border artifacts or text markers.
 
+### Phase 6: Out-of-Distribution (OOD) Robustness, Letterboxing & Post-Hoc Temperature Calibration
+- **Failure Mode Audit on Wild Images:** Uncovered that direct isotropic stretching ($224 \times 224$) warped aspect ratios of tall/narrow radiographs (e.g. $1:3$ lateral finger views), creating artificial cortical step-offs. In addition, stock watermarks (e.g., `istock`) across bone cortex caused edge filters to fire falsely.
+- **Aspect-Preserving Letterbox Pipeline:** Replaced direct stretching with aspect-ratio-preserving padding (`letterbox_image`), maintaining true anatomical proportions against a neutral background.
+- **Dynamic On-the-Fly Augmentation (`FastAugmentedMemoryDataset`):** Fixed static in-memory tensor freezing by storing raw RGB PIL objects in RAM and applying stochastic affine rotations ($\pm 15^\circ$), scaling, color jitter ($\pm 25\%$), and cutout erasing on-the-fly during training.
+- **Label Smoothing Regularization:** Applied label smoothing ($\epsilon = 0.05$) to penalize overconfident logit saturation.
+- **Learned Temperature Scaling ($T^*$):** Implemented single-parameter Platt/temperature scaling ($T^* = 0.5560$) on validation logits, bringing test ECE down to **$0.0052$** ($0.52\%$).
+
 ---
 
 ## Experiment Registry (W&B)
@@ -64,7 +71,8 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `cnn-baseline-v1` | Custom 4-Stage CNN | No (Scratch) | 224 | 64 | 1e-3 | 389K | 93.32% | 91.29% | 94.75% | 0.9776 | 21 / 241 | Solid scratch baseline; establishes bar. |
 | `resnet50-transfer-v1` | ResNet-50 | ImageNet | 224 | 32 | 1e-4 | 25.6M | 98.97% | 98.34% | 99.42% | 0.9957 | 4 / 241 | Outstanding leap in sensitivity; residual highways prevent degradation. |
-| `efficientnet-transfer-v1` | EfficientNet-B0 | ImageNet | 224 | 32 | 1e-4 | **5.3M** | **98.97%** | **98.76%** | 99.13% | **0.9990** | **3 / 241** | **Top Performer!** 80% fewer parameters, lowest ECE (0.0112), lowest False Negatives. Selected for deployment. |
+| `efficientnet-transfer-v1` | EfficientNet-B0 | ImageNet | 224 | 32 | 1e-4 | 5.3M | 98.97% | 98.76% | 99.13% | 0.9990 | 3 / 241 | High benchmark, but lacked dynamic augmentations. |
+| `efficientnet-robust-v2` | EfficientNet-B0 (Robust Champion) | ImageNet | 224 | 32 | 1e-4 | **5.3M** | **99.14%** | **98.76%** | **99.42%** | **0.9981** | **3 / 241** | **Top Champion!** Letterboxed, augmented, label smoothed, calibrated ($T^*=0.5560$, ECE $0.52\%$, only 2 FPs in 584 test cases). Selected for deployment. |
 
 ---
 
@@ -80,3 +88,5 @@ Build an end-to-end, clinically aware fracture detection system on musculoskelet
 9. **Catastrophic Forgetting & Fine-Tuning LRs:** Using small learning rates ($1\times 10^{-4}$) preserves pretrained ImageNet feature extractors while tuning weights to subtle radiographic bone density variations.
 10. **Decision Threshold Tuning:** Setting threshold to $p \ge 0.20-0.30$ maximizes clinical sensitivity in emergency triage.
 11. **Grad-CAM Attention Verification:** Guards against shortcut learning (the "Clever Hans" effect) by verifying that spatial gradients align with bone fractures.
+12. **Aspect Ratio Preservation (Letterboxing):** Prevents squishing artifacts that mimic bone cortical step-offs in narrow radiographs.
+13. **Platt/Temperature Scaling Calibration:** Tunes logit temperature $T^*$ on validation set without altering ROC-AUC to ensure output probabilities represent true clinical disease risk.
