@@ -132,26 +132,28 @@ def load_tensors_into_ram(manifest_path, image_size=224, desc="Loading to RAM"):
     stacked_labels = torch.tensor(label_tensors, dtype=torch.float32).unsqueeze(1)
     return stacked_images, stacked_labels
 
-def get_dataloaders(processed_dir, batch_size=32, num_workers=0, image_size=224, dynamic_train=True):
+def get_dataloaders(processed_dir, batch_size=32, num_workers=0, image_size=224, dynamic_train=True, prefix=""):
     """
     Constructs train (dynamic augmented), validation, and test DataLoaders.
+    Supports prefix for multi-source datasets (e.g. prefix="multi").
     """
     proc_path = Path(processed_dir)
+    prefix_str = f"{prefix}_" if prefix and not prefix.endswith("_") else prefix
     
-    train_manifest = proc_path / ("train_cached_manifest.csv" if (proc_path / "train_cached_manifest.csv").exists() else "train_manifest.csv")
-    val_manifest = proc_path / ("val_cached_manifest.csv" if (proc_path / "val_cached_manifest.csv").exists() else "val_manifest.csv")
-    test_manifest = proc_path / ("test_cached_manifest.csv" if (proc_path / "test_cached_manifest.csv").exists() else "test_manifest.csv")
+    train_manifest = proc_path / (f"{prefix_str}train_cached_manifest.csv" if (proc_path / f"{prefix_str}train_cached_manifest.csv").exists() else f"{prefix_str}train_manifest.csv")
+    val_manifest = proc_path / (f"{prefix_str}val_cached_manifest.csv" if (proc_path / f"{prefix_str}val_cached_manifest.csv").exists() else f"{prefix_str}val_manifest.csv")
+    test_manifest = proc_path / (f"{prefix_str}test_cached_manifest.csv" if (proc_path / f"{prefix_str}test_cached_manifest.csv").exists() else f"{prefix_str}test_manifest.csv")
     
     if dynamic_train:
         train_transform = get_transforms(image_size=image_size, is_train=True)
         train_dataset = FastAugmentedMemoryDataset(train_manifest, transform=train_transform)
     else:
-        train_imgs, train_lbls = load_tensors_into_ram(train_manifest, image_size, desc="Preloading Train")
+        train_imgs, train_lbls = load_tensors_into_ram(train_manifest, image_size, desc=f"Preloading {prefix_str}Train")
         train_dataset = TensorDataset(train_imgs, train_lbls)
         
     # Validation and test are preloaded in RAM for speed
-    val_imgs, val_lbls = load_tensors_into_ram(val_manifest, image_size, desc="Preloading Val")
-    test_imgs, test_lbls = load_tensors_into_ram(test_manifest, image_size, desc="Preloading Test")
+    val_imgs, val_lbls = load_tensors_into_ram(val_manifest, image_size, desc=f"Preloading {prefix_str}Val")
+    test_imgs, test_lbls = load_tensors_into_ram(test_manifest, image_size, desc=f"Preloading {prefix_str}Test")
     
     val_dataset = TensorDataset(val_imgs, val_lbls)
     test_dataset = TensorDataset(test_imgs, test_lbls)

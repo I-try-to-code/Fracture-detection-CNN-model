@@ -1,0 +1,29 @@
+# Configuration for Multi-Source Domain Generalized EfficientNet-B0 (Champion v3)
+experiment:
+  project: fracture-detection
+  name: efficientnet-multisource-v3
+  tags: ["transfer_learning", "efficientnet_b0", "multi_source", "fracatlas", "luminance_standardized", "robust"]
+  notes: "Trained on combined Multi-Region + FracAtlas dataset (7,860 unique images) with luminance standardization, dynamic augmentation, and label smoothing (0.05)."
+
+data:
+  image_size: 224
+  batch_size: 32
+  num_workers: 0
+  dynamic_train: true
+  dataset_prefix: multi
+
+model:
+  architecture: efficientnet_b0
+  pretrained: true
+  freeze_backbone: false
+  dropout: 0.35
+
+training:
+  epochs: 10
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  label_smoothing: 0.05
+  optimizer: adamw
+  scheduler: cosine
+  seed: 42
+  use_amp: true

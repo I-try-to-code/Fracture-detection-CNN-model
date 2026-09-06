@@ -3,9 +3,11 @@ High-Speed Dataset Pre-caching and Resizing Utility
 Downsamples raw high-resolution radiographs to 224x224 once, eliminating I/O bottlenecks.
 """
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageFile
 from tqdm import tqdm
 import pandas as pd
+
+ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 def letterbox_image(pil_img, target_size=(224, 224)):
     target_w, target_h = target_size

@@ -123,13 +123,15 @@ def main(config_path="configs/baseline_cnn.yaml", use_wandb_offline=False):
     image_size = cfg["data"]["image_size"]
     dynamic_train = cfg["data"].get("dynamic_train", True)
     
-    print(f"Loading datasets (Dynamic Augmentation: {dynamic_train})...", flush=True)
+    dataset_prefix = cfg["data"].get("dataset_prefix", "")
+    print(f"Loading datasets (Dynamic Augmentation: {dynamic_train}, Prefix: '{dataset_prefix}')...", flush=True)
     train_loader, val_loader, test_loader = get_dataloaders(
         processed_dir=proc_dir,
         batch_size=batch_size,
         num_workers=cfg["data"].get("num_workers", 0),
         image_size=image_size,
-        dynamic_train=dynamic_train
+        dynamic_train=dynamic_train,
+        prefix=dataset_prefix
     )
     print("Train, Validation, and Test loaders initialized successfully!\n", flush=True)
     
