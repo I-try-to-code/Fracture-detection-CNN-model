@@ -34,9 +34,22 @@ LOADED_MODELS = {}
 GRADCAM_ENGINES = {}
 
 MODEL_METADATA = {
+    "efficientnet_multisource_v3": {
+        "name": "EfficientNet-B0 (V3 Multi-Center Champion - FracAtlas + Calibrated)",
+        "checkpoint": PROJECT_ROOT / "checkpoints" / "efficientnet-multisource-v3" / "best_model.pth",
+        "arch": "efficientnet_b0",
+        "params": "5.3 Million",
+        "test_auc": 0.9748,
+        "test_accuracy": "93.55%",
+        "test_sens": "81.52%",
+        "test_spec": "98.45%",
+        "missed_test": "63 / 341",
+        "temperature": 0.9157
+    },
     "efficientnet_b0": {
-        "name": "EfficientNet-B0 Robust v2 (Champion - Augmented + Calibrated)",
+        "name": "EfficientNet-B0 (V2 Single-Source Robust)",
         "checkpoint": PROJECT_ROOT / "checkpoints" / "efficientnet-robust-v2" / "best_model.pth",
+        "arch": "efficientnet_b0",
         "params": "5.3 Million",
         "test_auc": 0.9981,
         "test_accuracy": "99.14%",
@@ -48,6 +61,7 @@ MODEL_METADATA = {
     "resnet50": {
         "name": "ResNet-50 (Deep Residual)",
         "checkpoint": PROJECT_ROOT / "checkpoints" / "resnet50-transfer-v1" / "best_model.pth",
+        "arch": "resnet50",
         "params": "25.6 Million",
         "test_auc": 0.9957,
         "test_accuracy": "98.97%",
@@ -59,6 +73,7 @@ MODEL_METADATA = {
     "baseline_cnn": {
         "name": "Custom Baseline CNN (Scratch)",
         "checkpoint": PROJECT_ROOT / "checkpoints" / "cnn-baseline-v1" / "best_model.pth",
+        "arch": "baseline_cnn",
         "params": "389 Thousand",
         "test_auc": 0.9776,
         "test_accuracy": "93.32%",
@@ -69,6 +84,14 @@ MODEL_METADATA = {
     }
 }
 
+def standardize_luminance(pil_img):
+    """
+    Converts image to single-channel grayscale luminance and replicates to 3 channels.
+    Neutralizes web screenshot blue/green tints, chromatic aberrations, and PACS LUT variance.
+    """
+    gray = pil_img.convert("L")
+    return Image.merge("RGB", (gray, gray, gray))
+
 def letterbox_image(pil_img, target_size=(224, 224)):
     """
     Resizes image maintaining aspect ratio and pads remaining borders with black.
@@ -78,8 +101,8 @@ def letterbox_image(pil_img, target_size=(224, 224)):
     w, h = pil_img.size
     
     scale = min(target_w / w, target_h / h)
-    new_w = int(w * scale)
-    new_h = int(h * scale)
+    new_w = max(1, int(w * scale))
+    new_h = max(1, int(h * scale))
     
     resized = pil_img.resize((new_w, new_h), Image.Resampling.BILINEAR)
     
@@ -90,38 +113,39 @@ def letterbox_image(pil_img, target_size=(224, 224)):
     canvas.paste(resized, (pad_left, pad_top))
     return canvas
 
-def load_cached_model(arch_name):
+def load_cached_model(arch_key):
     """Loads and caches a model onto the active GPU device."""
-    if arch_name in LOADED_MODELS:
-        return LOADED_MODELS[arch_name], GRADCAM_ENGINES[arch_name]
+    if arch_key in LOADED_MODELS:
+        return LOADED_MODELS[arch_key], GRADCAM_ENGINES[arch_key]
         
-    meta = MODEL_METADATA[arch_name]
+    meta = MODEL_METADATA[arch_key]
     ckpt_path = meta["checkpoint"]
+    arch_type = meta.get("arch", arch_key)
     
     if not ckpt_path.exists():
         raise FileNotFoundError(f"Checkpoint not found at: {ckpt_path}")
         
     checkpoint = torch.load(ckpt_path, map_location=DEVICE)
     
-    if arch_name == "baseline_cnn":
+    if arch_type == "baseline_cnn":
         model = get_baseline_cnn()
-    elif arch_name == "resnet50":
+    elif arch_type == "resnet50":
         model = get_transfer_model("resnet50", pretrained=False)
-    elif arch_name == "efficientnet_b0":
+    elif arch_type == "efficientnet_b0":
         model = get_transfer_model("efficientnet_b0", pretrained=False)
     else:
-        raise ValueError(f"Unknown architecture: {arch_name}")
+        raise ValueError(f"Unknown architecture: {arch_type}")
         
     model.load_state_dict(checkpoint["state_dict"])
     model = model.to(DEVICE)
     model.eval()
     
-    target_layer = get_target_layer_for_model(model, arch_name)
+    target_layer = get_target_layer_for_model(model, arch_type)
     gradcam = GradCAM(model, target_layer)
     
-    LOADED_MODELS[arch_name] = model
-    GRADCAM_ENGINES[arch_name] = gradcam
-    print(f"Loaded and cached {arch_name} on {DEVICE}")
+    LOADED_MODELS[arch_key] = model
+    GRADCAM_ENGINES[arch_key] = gradcam
+    print(f"Loaded and cached {arch_key} on {DEVICE}")
     return model, gradcam
 
 def pil_to_base64(pil_img, format="JPEG"):
@@ -136,7 +160,11 @@ def numpy_to_base64(np_img):
 def get_sample_images():
     """Fetches sample test images from the test manifest."""
     proc_dir = PROJECT_ROOT / "data" / "processed"
-    manifest_path = proc_dir / ("test_cached_manifest.csv" if (proc_dir / "test_cached_manifest.csv").exists() else "test_manifest.csv")
+    manifest_path = proc_dir / "multi_test_cached_manifest.csv"
+    if not manifest_path.exists():
+        manifest_path = proc_dir / "test_cached_manifest.csv"
+    if not manifest_path.exists():
+        manifest_path = proc_dir / "multi_test_manifest.csv"
     
     samples = []
     if manifest_path.exists():
@@ -146,15 +174,17 @@ def get_sample_images():
         normals = df[df["label"] == 0].head(3)
         
         for idx, row in pd.concat([fractures, normals]).iterrows():
-            img_p = row["cached_filepath"] if "cached_filepath" in row else row["filepath"]
+            img_p = row["cached_filepath"] if "cached_filepath" in row and Path(row["cached_filepath"]).exists() else row["filepath"]
             true_label = "FRACTURED" if row["label"] == 1 else "NORMAL"
+            src = row.get("source", "Clinical")
             try:
                 with Image.open(img_p) as img:
-                    img = img.convert("RGB").resize((224, 224))
-                    b64 = pil_to_base64(img)
+                    img_std = standardize_luminance(img)
+                    img_boxed = letterbox_image(img_std, (224, 224))
+                    b64 = pil_to_base64(img_boxed)
                     samples.append({
                         "id": f"sample_{idx}",
-                        "title": f"Test Case #{idx+1} ({true_label})",
+                        "title": f"Test Case #{idx+1} ({true_label} - {src})",
                         "true_label": true_label,
                         "image_base64": b64
                     })
@@ -207,10 +237,16 @@ class DiagnosticRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(js_file.read_bytes())
             
         elif parsed.path == "/api/models":
+            serializable_models = {}
+            for k, v in MODEL_METADATA.items():
+                serializable_models[k] = {
+                    k2: str(v2) if isinstance(v2, Path) else v2
+                    for k2, v2 in v.items()
+                }
             self._send_json({
                 "device": str(DEVICE),
                 "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU",
-                "models": MODEL_METADATA
+                "models": serializable_models
             })
             
         elif parsed.path == "/api/samples":
@@ -233,12 +269,15 @@ class DiagnosticRequestHandler(BaseHTTPRequestHandler):
                     img_data_str = img_data_str.split(",")[1]
                     
                 image_bytes = base64.b64decode(img_data_str)
-                raw_pil = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-                pil_img = letterbox_image(raw_pil, target_size=(224, 224))
+                raw_pil = Image.open(io.BytesIO(image_bytes))
+                std_pil = standardize_luminance(raw_pil)
+                pil_img = letterbox_image(std_pil, target_size=(224, 224))
                 raw_rgb = np.array(pil_img)
                 
                 # 2. Parse Model & Threshold
-                arch = payload.get("model", "efficientnet_b0")
+                arch = payload.get("model", "efficientnet_multisource_v3")
+                if arch not in MODEL_METADATA:
+                    arch = "efficientnet_multisource_v3"
                 threshold = float(payload.get("threshold", 0.50))
                 
                 model, gradcam = load_cached_model(arch)
@@ -288,14 +327,13 @@ class DiagnosticRequestHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 import traceback
                 traceback.print_exc()
-                self._send_json({"error": str(e)}, status=500)
         else:
             self.send_error(404, "Endpoint not found")
 
 def start_server(port=8000):
     # Pre-load champion model
-    print(f"Pre-warming Champion Model (EfficientNet-B0) on {DEVICE}...")
-    load_cached_model("efficientnet_b0")
+    print(f"Pre-warming Champion Model (EfficientNet-B0 Multi-Source) on {DEVICE}...")
+    load_cached_model("efficientnet_multisource_v3")
     
     server_address = ("", port)
     httpd = HTTPServer(server_address, DiagnosticRequestHandler)

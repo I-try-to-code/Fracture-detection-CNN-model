@@ -30,8 +30,8 @@
                 <span id="gpu-text">NVIDIA RTX 3050 GPU Active</span>
             </div>
             <div class="benchmark-chip">
-                <span class="chip-label">Test ROC-AUC</span>
-                <span class="chip-val">0.9990</span>
+                <span class="chip-label">Multi-Center Spec</span>
+                <span class="chip-val">98.5%</span>
             </div>
         </div>
     </header>
@@ -82,9 +82,10 @@
                     <span class="info-tooltip" title="Select the trained neural network architecture.">?</span>
                 </label>
                 <select id="model-select" class="select-input">
-                    <option value="efficientnet_b0" selected>EfficientNet-B0 (Champion — 5.3M params, 0.9990 AUC)</option>
-                    <option value="resnet50">ResNet-50 (Deep Residual — 25.6M params, 0.9957 AUC)</option>
-                    <option value="baseline_cnn">Custom Baseline CNN (Scratch — 389K params, 0.9776 AUC)</option>
+                    <option value="efficientnet_multisource_v3" selected>EfficientNet-B0 (Multi-Center Champion — 5.3M params, 98.5% Spec)</option>
+                    <option value="efficientnet_b0">EfficientNet-B0 (Single-Source Robust — 5.3M params)</option>
+                    <option value="resnet50">ResNet-50 (Deep Residual — 25.6M params)</option>
+                    <option value="baseline_cnn">Custom Baseline CNN (Scratch — 389K params)</option>
                 </select>
             </div>
 
